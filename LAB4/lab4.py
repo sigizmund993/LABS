@@ -6,7 +6,6 @@ from pathlib import Path
 
 import matplotlib
 import numpy as np
-from scipy import stats
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -17,19 +16,16 @@ HERE = Path(__file__).resolve().parent
 DATA_FILE = HERE / "data.txt"
 COL_U1 = ("U1",)
 COL_U2 = ("U2", "U")
-AUTHOR = "Минтаиров Федор"
+AUTHOR = "Медведев Семён"
 DATE = ""
 
 EPS_U = 0.05
 R_BANK = 400.0
 GAMMA = 0.2
-M_BANK = 9000.0
+M_BANK = 900.0
 MIN_DU = 0.02
 RN_MAX = 1000.0
 
-TABLE_ROWS = None
-
-P_CONF = 0.95
 ERR_METHOD = "max"
 
 OUT_DOCX = HERE / "ЛР№4.docx"
@@ -183,11 +179,10 @@ dI, dRn, dPn, dPi, deta = eps_I * I, eps_Rn * Rn, eps_Pn * Pn, eps_Pi * Pi, eps_
 
 
 E = U1.mean()
-sE = U1.std(ddof=1) if n > 1 else 0.0
-t_st = stats.t.ppf((1 + P_CONF) / 2, n - 1) if n > 1 else float("nan")
-dE_rand = t_st * sE / math.sqrt(n) if n > 1 else 0.0
+sE = U1.std(ddof=0)
+dE_rand = sE / math.sqrt(n)
 dE_instr = EPS_U * E
-dE = float(comb(dE_instr, dE_rand))
+dE = math.sqrt(dE_instr ** 2 + dE_rand ** 2)
 
 
 P_th = E ** 2 / (4 * r)
@@ -210,19 +205,14 @@ th = theory(Rn)
 hit_U = np.mean(np.abs(U2 - th["U"]) <= dU2) * 100
 hit_P = np.mean(np.abs(Pn - th["Pn"]) <= dPn) * 100
 
-
-if TABLE_ROWS:
-    rows5 = [i - 1 for i in TABLE_ROWS]
-else:
-    rows5 = sorted(set(np.round(np.linspace(0, n - 1, min(5, n))).astype(int)))
-    if k not in rows5 and len(rows5) >= 3:
-        rows5[int(np.argmin([abs(i - k) for i in rows5[1:-1]])) + 1] = k
-        rows5 = sorted(set(rows5))
-ex = k
+rows5 = sorted(set(np.round(np.linspace(0, n - 1, min(5, n))).astype(int)))
+if k not in rows5 and len(rows5) >= 3:
+    rows5[int(np.argmin([abs(i - k) for i in rows5[1:-1]])) + 1] = k
+    rows5 = sorted(set(rows5))
 
 
 print(f"Файл: {data_path.name}; точек: {n} (отброшено: холостой ход {n_dropped}, Rн > Rmax {len(dropped_over)})")
-print(f"r = {pm(r, dr, 'Ом')},  εr = {eps_r*100:.1f} %")
+print(f"r = {pm(r, dr, 'Ом')},  δr = {eps_r*100:.1f} %")
 print(f"E = {pm(E, dE, 'В')},  σ(U1) = {g(sE, 2)} В, Δслуч = {g(dE_rand, 2)} В")
 print(f"Rн: {Rn.min():.1f} … {Rn.max():.1f} Ом")
 print(f"max Pн (эксп): Pн = {pm(Pn_m*1e3, dPn_m*1e3, 'мВт')} при Rн = {pm(Rn_m, dRn_m, 'Ом')}, "
@@ -239,43 +229,52 @@ with open(HERE / "results.csv", "w", newline="", encoding="utf-8") as fh:
         w.writerow([i + 1, U1[i], dU1[i], U2[i], dU2[i], I[i] * 1e3, dI[i] * 1e3, Rn[i], dRn[i],
                     Pn[i] * 1e3, dPn[i] * 1e3, Pi[i] * 1e3, dPi[i] * 1e3, eta[i], deta[i]])
 
-plt.rcParams.update({"font.size": 10})
+plt.rcParams.update({"font.family": "serif", "font.serif": ["Liberation Serif", "DejaVu Serif"],
+                     "font.size": 11, "mathtext.fontset": "dejavuserif",
+                     "axes.spines.top": False, "axes.spines.right": False})
 Rg = np.linspace(0, Rn.max() * 1.03, 400)
 tg = theory(Rg)
-eb = dict(fmt="o", ms=3.5, capsize=2, elinewidth=0.6, ecolor="0.55")
 X_MAX = Rn.max() * 1.05
 
-fig, axs = plt.subplots(3, 1, figsize=(8, 11))
-panels = [
-    (U2, dU2, tg["U"], "а) Uн(Rн)", "Uн, В", "C0"),
-    (I * 1e3, dI * 1e3, tg["I"] * 1e3, "б) Iн(Rн)", "Iн, мА", "C3"),
-    (eta, deta, tg["eta"], "в) η(Rн)", "η", "C2"),
-]
-for ax, (y, dy, yt, title, ylab, c) in zip(axs, panels):
-    ax.errorbar(Rn, y, xerr=dRn, yerr=dy, color=c, label="эксперимент", **eb)
-    ax.plot(Rg, yt, "k--", lw=1, label="теория")
-    ax.set_title(title)
-    ax.set_xlabel("Rн, Ом")
-    ax.set_ylabel(ylab)
+
+def series(ax, y, dy, color, marker, label):
+    ax.errorbar(Rn, y, xerr=dRn, yerr=dy, fmt=marker, ms=5, mfc="white", mec=color, mew=1.1,
+                ecolor=color, elinewidth=0.6, alpha=0.9, capsize=0, label=label)
+
+
+def style(ax):
     ax.set_xlim(0, X_MAX)
     ax.set_ylim(bottom=0)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+    ax.grid(ls=":", lw=0.6, color="0.7")
+    ax.legend(frameon=False, fontsize=10)
+
+
+fig, axs = plt.subplots(3, 1, figsize=(7.5, 9.5), sharex=True)
+panels = [
+    (U2, dU2, tg["U"], "а", "Uн — напряжение на нагрузке, В", "#6c3483", "s"),
+    (I * 1e3, dI * 1e3, tg["I"] * 1e3, "б", "Iн — сила тока в цепи, мА", "#ca6f1e", "^"),
+    (eta, deta, tg["eta"], "в", "η — КПД цепи", "#148f77", "D"),
+]
+for ax, (y, dy, yt, letter, ylab, c, m) in zip(axs, panels):
+    ax.plot(Rg, yt, "-", color="0.45", lw=1.2, label="теория", zorder=1)
+    series(ax, y, dy, c, m, "эксперимент")
+    ax.set_title(letter + ")", loc="left", fontsize=12, fontweight="bold")
+    ax.set_ylabel(ylab)
+    style(ax)
+axs[-1].set_xlabel("Rн — сопротивление нагрузки (реостата), Ом")
 fig.tight_layout()
 fig.savefig(HERE / "graphs_U_I_eta.png", dpi=200)
 
-fig, ax = plt.subplots(figsize=(8, 5))
-ax.errorbar(Rn, Pi * 1e3, xerr=dRn, yerr=dPi * 1e3, color="C0", label="Pи", **eb)
-ax.errorbar(Rn, Pn * 1e3, xerr=dRn, yerr=dPn * 1e3, color="C3", label="Pн", **eb)
-ax.plot(Rg, tg["Pi"] * 1e3, "k--", lw=1, label="теория")
-ax.plot(Rg, tg["Pn"] * 1e3, "k--", lw=1)
-ax.plot(Rn_m, Pn_m * 1e3, "k*", ms=12)
-ax.set_xlabel("Rн, Ом")
-ax.set_ylabel("P, мВт")
-ax.set_xlim(0, X_MAX)
-ax.set_ylim(bottom=0)
-ax.grid(alpha=0.3)
-ax.legend(fontsize=8)
+fig, ax = plt.subplots(figsize=(7, 4.6))
+ax.plot(Rg, tg["Pi"] * 1e3, "-", color="0.45", lw=1.2, label="теория", zorder=1)
+ax.plot(Rg, tg["Pn"] * 1e3, "-", color="0.45", lw=1.2, zorder=1)
+series(ax, Pi * 1e3, dPi * 1e3, "#1f618d", "o", "Pи — полная мощность")
+series(ax, Pn * 1e3, dPn * 1e3, "#ca6f1e", "s", "Pн — полезная мощность")
+ax.axvline(Rn_m, color="#ca6f1e", lw=0.8, ls="--", zorder=0)
+ax.plot(Rn_m, Pn_m * 1e3, "o", ms=15, mfc="none", mec="black", mew=1.4)
+ax.set_xlabel("Rн — сопротивление нагрузки (реостата), Ом")
+ax.set_ylabel("P — мощность, мВт")
+style(ax)
 fig.tight_layout()
 fig.savefig(HERE / "graphs_P.png", dpi=200)
 
@@ -285,6 +284,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
 doc = Document()
+for el in doc.styles.element.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}lang"):
+    for a in ("val", "eastAsia"):
+        el.set(f"{{http://schemas.openxmlformats.org/wordprocessingml/2006/main}}{a}", "ru-RU")
 for s in doc.sections:
     s.left_margin = s.right_margin = Cm(2)
     s.top_margin = s.bottom_margin = Cm(1.5)
@@ -349,7 +351,6 @@ def picture(path, caption, width=16):
     p(caption, italic=True, align=C, size=11)
 
 
-e = ex
 pct = lambda x: f"{x*100:.1f}".replace(".", ",") + " %"
 
 
@@ -367,19 +368,16 @@ p(AUTHOR + (f", {DATE}" if DATE else ""), align=C)
 
 lab("Цель работы: ", "исследовать реальную электрическую цепь постоянного тока, определить "
     "мощность и КПД цепи.")
-lab("Оборудование: ", f"устройство сопряжения с датчиками напряжения V1 и V2 (клемма питания U), "
-    f"резистор r ≈ {f(r, 0)} Ом (магазин сопротивлений, класс точности {f(GAMMA, 1)}), "
+lab("Оборудование: ", f"устройство сопряжения с клеммой питания U и датчиками напряжения V1 и V2, "
+    f"резистор r ≈ {f(r, 0)} Ом (магазин сопротивлений, класс точности {f(GAMMA, 1)}, "
+    f"xmax = {f(M_BANK, 0)} Ом), "
     "реостат Rн (Rmax ≈ 1 кОм), соединительные провода.")
 
 h("Схема установки")
-picture(HERE / "scheme.png", "Рисунок 1. Схема установки", width=3.2)
-p("Источником считается клемма питания U вместе с резистором r: напряжение на клемме (V1) играет "
-  "роль ЭДС E, резистор r — роль внутреннего сопротивления источника. Нагрузка — реостат Rн; "
-  "датчик V2 измеряет напряжение на нагрузке Uн. Амперметра в схеме нет: ток находится по "
-  "падению напряжения на резисторе r.")
+picture(HERE / "scheme.png", "Схема установки", width=3.2)
 
 h("Порядок выполнения работы")
-for s in ["1. Собрать схему (рис. 1), выставить на магазине r = "
+for s in ["1. Собрать схему, выставить на магазине r = "
           f"{f(r, 0)} Ом.",
           "2. Плавно перемещая ползунок реостата от одного края до другого, записывать показания "
           "V1 и V2 не менее 10 секунд.",
@@ -389,118 +387,61 @@ for s in ["1. Собрать схему (рис. 1), выставить на м�
 
 
 h("Формулы для расчёта величин")
-formula("E = U1;   Uн = U2")
-formula("Iн = (U1 − U2) / r  — ток через r и через нагрузку (цепь последовательная)")
-formula("Rн = Uн / Iн  — сопротивление нагрузки")
-formula("Pн = Uн · Iн  — полезная мощность (выделяется на нагрузке)")
-formula("Pи = E · Iн  — полная мощность источника")
-formula("η = Pн / Pи = Uн / E  — КПД цепи")
+formula("E = U1  [В];   Uн = U2  [В]")
+formula("Iн = (U1 − U2) / r  [В/Ом = А]")
+formula("Rн = Uн / Iн  [В/А = Ом]")
+formula("Pн = Uн · Iн  [В·А = Вт]")
+formula("Pи = E · Iн  [В·А = Вт]")
+formula("η = Pн / Pи = Uн / E  [Вт/Вт, безразмерная]")
 
 
 h("Источники погрешностей")
-p("Прямые измерения в работе — только показания датчиков V1, V2 и значение r. Все остальные "
-  "величины (Iн, Rн, Pн, Pи, η) — косвенные, их погрешности получаются из погрешностей прямых "
-  "измерений.")
-p(f"1. Датчики напряжения V1 и V2 устройства сопряжения. Приборная относительная погрешность "
-  f"εU = {f(EPS_U*100, 0)} %, поэтому ΔU1 = {f(EPS_U, 2)}·U1, ΔU2 = {f(EPS_U, 2)}·U2.")
-p(f"2. Резистор r — магазин сопротивлений класса точности γ = {f(GAMMA, 1)} с максимальным "
-  f"значением M = {f(M_BANK, 0)} Ом. Абсолютная погрешность магазина определяется классом "
-  f"точности: Δr = γ·M/100 = {f(GAMMA, 1)}·{f(M_BANK, 0)}/100 = {g(dr)} Ом; "
-  f"εr = Δr/r = {g(dr)}/{f(r, 0)} = {pct(eps_r)}. Итого r = {pm(r, dr, 'Ом')}.")
-p(f"3. Случайная погрешность. За время опыта показания V1 менялись мало: среднее "
-  f"E = {g(E)} В, среднеквадратичное отклонение σ = {g(sE, 2)} В. Случайная погрешность "
-  f"среднего ΔEслуч = t·σ/√n = {g(t_st, 3)}·{g(sE, 2)}/√{n} = {g(dE_rand, 2)} В "
-  f"(t — коэффициент Стьюдента для P = {f(P_CONF, 2)}, n = {n}); приборная "
-  f"ΔEприб = {f(EPS_U, 2)}·{g(E)} = {g(dE_instr, 3)} В. "
-  + ("Случайная погрешность много меньше приборной, поэтому для отдельных точек учитываем "
-     "только приборную погрешность (для E учтены обе)." if dE_rand < 0.2 * dE_instr else
-     "Случайная погрешность сравнима с приборной, поэтому для E учитываются обе."))
-p("4. Rн реостата не имеет шкалы, поэтому не измеряется напрямую, а вычисляется по закону Ома "
-  "(косвенное измерение).")
+p(f"1. Датчики напряжения V1, V2: класс точности в паспорте не указан, прибор внеклассный "
+  f"(погрешность больше 4 %), принимаем δU = {f(EPS_U*100, 0)} %, ΔU = {f(EPS_U, 2)}·U [В]. "
+  f"Погрешность отсчёта (половина младшего разряда, 5·10⁻⁶ В) много меньше и не учитывается.")
+p(f"2. Магазин сопротивлений: K = {f(GAMMA, 1)}, xmax = {f(M_BANK, 0)} Ом; "
+  f"Δr = K·xmax/100 = {f(GAMMA, 1)}·{f(M_BANK, 0)} Ом/100 = {g(dr)} Ом, δr = {pct(eps_r)}.")
+p(f"3. Случайная погрешность E (n = {n} показаний U1): σ = √(Σ(U1i − Ū1)²/n) = {g(sE, 2)} В, "
+  f"σ/√n = {g(dE_rand, 2)} В; ΔEинстр = {f(EPS_U, 2)}·{g(E)} В = {g(dE_instr, 3)} В; "
+  f"ΔE = √(ΔEинстр² + (σ/√n)²) = {g(dE, 3)} В"
+  + (" — случайной погрешностью можно пренебречь." if dE_rand < 0.2 * dE_instr else "."))
+p("4. Iн, Rн, Pн, Pи, η — косвенные измерения: погрешности по правилам для произведения и "
+  "частного (складываются относительные) и разности (складываются абсолютные).")
 
 
 h("Вывод формул погрешностей")
-p("Для величины вида A = x^a·y^b берём натуральный логарифм: ln A = a·ln x + b·ln y. "
-  "Дифференцируем: dA/A = a·dx/x + b·dy/y. Заменяем дифференциалы погрешностями. "
-  + ("Погрешности x и y независимы и случайны по знаку, поэтому складываем их квадратично:"
-     if RSS else
-     "Складываем модули слагаемых — берём самый неблагоприятный случай (метод границ, оценка "
-     "погрешности сверху):"))
-formula("εA = ΔA/A = " + ("√((a·εx)² + (b·εy)²)" if RSS else "|a|·εx + |b|·εy"))
-p("Для разности двух измеренных величин погрешности складываются: Δ(x − y) = "
-  + ("√(Δx² + Δy²)." if RSS else "Δx + Δy."))
-p("1) Сила тока Iн = (U1 − U2)/r:", bold=True)
+formula("δA = ΔA/A = " + ("√((a·δx)² + (b·δy)²)" if RSS else "|a|·δx + |b|·δy")
+        + ";   Δ(x − y) = " + ("√(Δx² + Δy²)" if RSS else "Δx + Δy"))
 formula("ln Iн = ln(U1 − U2) − ln r   ⇒   dIн/Iн = (dU1 − dU2)/(U1 − U2) − dr/r")
-formula(f"Δ(U1 − U2) = {sf('ΔU1', 'ΔU2')};   εI = {sf('Δ(U1 − U2)/(U1 − U2)', 'Δr/r')};   ΔIн = εI·Iн")
-p("Знаменатель U1 − U2 — малая разность двух близких величин, поэтому при больших Rн "
-  "(U2 → U1) относительная погрешность тока сильно растёт.")
-p("2) Сопротивление нагрузки Rн = Uн/Iн:", bold=True)
-formula(f"ln Rн = ln Uн − ln Iн   ⇒   εRн = {sf('εU', 'εI')};   ΔRн = εRн·Rн")
-p("3) Полезная мощность Pн = Uн·Iн:", bold=True)
-formula(f"ln Pн = ln Uн + ln Iн   ⇒   εPн = {sf('εU', 'εI')};   ΔPн = εPн·Pн")
-p("4) Полная мощность Pи = E·Iн:", bold=True)
-formula(f"ln Pи = ln E + ln Iн   ⇒   εPи = {sf('εU', 'εI')};   ΔPи = εPи·Pи")
-p("5) КПД η = Uн/E:", bold=True)
-formula(f"ln η = ln Uн − ln E   ⇒   εη = {sf('εU', 'εU')} = {'√2·εU' if RSS else '2εU'} = "
-        f"{pct(eps_eta[0])};   Δη = εη·η")
-p("6) ЭДС E (среднее по всем точкам) и теоретическая максимальная мощность Pmax = E²/(4r):",
-  bold=True)
-formula(f"ΔE = {sf('ΔEприб', 'ΔEслуч')};   ln Pmax = 2·ln E − ln r − ln 4   ⇒   "
-        f"εPmax = {sf('2·εE', 'εr')};   ΔPmax = εPmax·Pmax")
-
-
-h(f"Пример расчёта (точка № {e+1})")
-p(f"U1 = {g(U1[e])} В;  ΔU1 = {f(EPS_U, 2)}·{g(U1[e])} = {g(dU1[e], 3)} В")
-p(f"U2 = {g(U2[e])} В;  ΔU2 = {f(EPS_U, 2)}·{g(U2[e])} = {g(dU2[e], 3)} В")
-p(f"Iн = ({g(U1[e])} − {g(U2[e])}) / {f(r, 0)} = {g(I[e]*1e3)} мА")
-p(f"Δ(U1 − U2) = {sf(g(dU1[e], 3), g(dU2[e], 3))} = {g(d_diff[e], 3)} В;  "
-  f"εI = {sf(f'{g(d_diff[e], 3)}/{g(U1[e] - U2[e])}', f'{g(dr)}/{f(r, 0)}')} = "
-  f"{g(eps_I[e], 3)};  ΔIн = {g(eps_I[e], 3)}·{g(I[e]*1e3)} = {g(dI[e]*1e3, 2)} мА  ⇒  "
-  f"Iн = {pm(I[e]*1e3, dI[e]*1e3, 'мА')}")
-p(f"Rн = {g(U2[e])} / {g(I[e], 4)} = {g(Rn[e])} Ом;  εRн = {sf(f(EPS_U, 2), g(eps_I[e], 3))} = "
-  f"{g(eps_Rn[e], 3)};  ΔRн = {g(dRn[e], 2)} Ом  ⇒  Rн = {pm(Rn[e], dRn[e], 'Ом')}")
-p(f"Pн = {g(U2[e])}·{g(I[e]*1e3)} = {g(Pn[e]*1e3)} мВт;  εPн = {g(eps_Pn[e], 3)};  "
-  f"ΔPн = {g(dPn[e]*1e3, 2)} мВт  ⇒  Pн = {pm(Pn[e]*1e3, dPn[e]*1e3, 'мВт')}")
-p(f"Pи = {g(U1[e])}·{g(I[e]*1e3)} = {g(Pi[e]*1e3)} мВт;  εPи = {g(eps_Pi[e], 3)};  "
-  f"ΔPи = {g(dPi[e]*1e3, 2)} мВт  ⇒  Pи = {pm(Pi[e]*1e3, dPi[e]*1e3, 'мВт')}")
-p(f"η = {g(U2[e])}/{g(U1[e])} = {g(eta[e], 3)};  Δη = {g(eps_eta[0], 3)}·{g(eta[e], 3)} = "
-  f"{g(deta[e], 2)}  ⇒  η = {pm(eta[e], deta[e])}")
+formula(f"Δ(U1 − U2) = {sf('ΔU1', 'ΔU2')}  [В];   δI = {sf('Δ(U1 − U2)/(U1 − U2)', 'Δr/r')};   ΔIн = δI·Iн  [А]")
+formula(f"ln Rн = ln Uн − ln Iн   ⇒   δRн = {sf('δU', 'δI')};   ΔRн = δRн·Rн  [Ом]")
+formula(f"ln Pн = ln Uн + ln Iн   ⇒   δPн = {sf('δU', 'δI')};   ΔPн = δPн·Pн  [Вт]")
+formula(f"ln Pи = ln E + ln Iн   ⇒   δPи = {sf('δU', 'δI')};   ΔPи = δPи·Pи  [Вт]")
+formula(f"ln η = ln Uн − ln E   ⇒   δη = {sf('δU', 'δU')} = {'√2·δU' if RSS else '2δU'} = "
+        f"{pct(eps_eta[0])};   Δη = δη·η")
+formula("ΔE = √(ΔEинстр² + (σ/√n)²)  [В]")
+formula(f"ln Pmax = 2·ln E − ln r − ln 4   ⇒   δPmax = {sf('2·δE', 'δr')};   ΔPmax = δPmax·Pmax  [Вт]")
 
 
 h("Результаты измерений")
-p(f"Обработано точек: n = {n}"
-  + (f" (отброшены точки холостого хода, где U1 − U2 < {f(MIN_DU, 2)} В и ток практически "
-     f"равен нулю: {n_dropped} шт.)" if n_dropped else "")
-  + ((f". Также отброшена точка с Rн = {f(dropped_over[0], 0)} Ом: это больше максимального "
-      f"сопротивления реостата Rmax ≈ {f(RN_MAX, 0)} Ом, а показание V2 в ней выбивается из "
-      "последовательности соседних измерений. Это сбой (плохой контакт ползунка реостата), а не "
-      "сопротивление нагрузки") if len(dropped_over) == 1 else
-     (f". Также отброшены точки с Rн = {', '.join(f(x, 0) for x in dropped_over)} Ом: это больше "
-      f"максимального сопротивления реостата Rmax ≈ {f(RN_MAX, 0)} Ом, а показания V2 в них "
-      "выбиваются из последовательности соседних измерений. Это сбой (плохой контакт ползунка "
-      "реостата), а не сопротивление нагрузки") if dropped_over else "")
-  + f". Диапазон сопротивления нагрузки: Rн = {f(Rn.min(), 0)} … {f(Rn.max(), 0)} Ом.")
-p("Таблица 1. Пять точек из всего диапазона с погрешностями", italic=True, align=C, size=11)
+p("Пять точек из всего диапазона с погрешностями", italic=True, align=C, size=11)
 table(["№", "U1 = E, В", "Uн, В", "Iн, мА", "Rн, Ом", "Pн, мВт", "Pи, мВт", "η"],
       [[i + 1, pm_cell(U1[i], dU1[i]), pm_cell(U2[i], dU2[i]), pm_cell(I[i]*1e3, dI[i]*1e3),
         pm_cell(Rn[i], dRn[i]), pm_cell(Pn[i]*1e3, dPn[i]*1e3), pm_cell(Pi[i]*1e3, dPi[i]*1e3),
         pm_cell(eta[i], deta[i])] for i in rows5])
-p("Погрешности округлены до одной значащей цифры (до двух, если первая цифра 1 или 2), "
-  "значения округлены до того же разряда, что и погрешность. Номер — номер точки после "
-  "сортировки по Rн.", size=10)
 
 picture(HERE / "graphs_U_I_eta.png",
-        "Рисунок 2. Зависимости Uн(Rн), Iн(Rн), η(Rн); штриховая линия — теория")
+        "Зависимости Uн(Rн) (а), Iн(Rн) (б), η(Rн) (в); сплошная линия — теория")
 picture(HERE / "graphs_P.png",
-        "Рисунок 3. Зависимости Pн(Rн) и Pи(Rн); звёздочка — максимум Pн")
+        "Зависимости Pн(Rн) и Pи(Rн); кольцом и штриховой линией отмечен максимум Pн")
 
 
 h("Максимальная полезная мощность")
 p("Теория. Pн = Iн²·Rн = E²·Rн/(Rн + r)². Приравниваем производную к нулю:")
 formula("dPн/dRн = E²·[(Rн + r)² − 2Rн(Rн + r)]/(Rн + r)⁴ = E²·(r − Rн)/(Rн + r)³ = 0  ⇒  Rн = r")
 formula("Pmax = E²·r/(2r)² = E²/(4r);   η(Rн = r) = r/(r + r) = 0,5")
-p(f"E = {pm(E, dE, 'В')}, εE = {pct(dE/E)};  r = {pm(r, dr, 'Ом')}, εr = {pct(eps_r)}")
-p(f"Pmax = {g(E)}²/(4·{f(r, 0)}) = {g(P_th*1e3)} мВт;  εPmax = {sf('2·' + pct(dE/E), pct(eps_r))} = "
+p(f"E = {pm(E, dE, 'В')}, δE = {pct(dE/E)};  r = {pm(r, dr, 'Ом')}, δr = {pct(eps_r)}")
+p(f"Pmax = ({g(E)} В)²/(4·{f(r, 0)} Ом) = {g(P_th*1e3)} мВт;  δPmax = {sf('2·' + pct(dE/E), pct(eps_r))} = "
   f"{pct(eps_P_th)};  ΔPmax = {g(dP_th*1e3, 2)} мВт  ⇒  Pmax(теор) = {pm(P_th*1e3, dP_th*1e3, 'мВт')}")
 p(f"Эксперимент. Наибольшая полезная мощность получена в точке № {k+1}: "
   f"Pн = {pm(Pn_m*1e3, dPn_m*1e3, 'мВт')} при Rн = {pm(Rn_m, dRn_m, 'Ом')}, "
@@ -508,14 +449,14 @@ p(f"Эксперимент. Наибольшая полезная мощност
 
 
 h("Результаты")
-table(["Величина", "Значение", "Интервал"], [
-    ["ЭДС E", pm(E, dE, "В"), interval(E, dE, "В")],
-    ["Внутреннее сопротивление r", pm(r, dr, "Ом"), interval(r, dr, "Ом")],
-    ["Rн при max Pн (эксп.)", pm(Rn_m, dRn_m, "Ом"), interval(Rn_m, dRn_m, "Ом")],
-    ["Pн max (эксп.)", pm(Pn_m*1e3, dPn_m*1e3, "мВт"), interval(Pn_m*1e3, dPn_m*1e3, "мВт")],
-    ["Pmax = E²/(4r) (теор.)", pm(P_th*1e3, dP_th*1e3, "мВт"), interval(P_th*1e3, dP_th*1e3, "мВт")],
-    ["η при max Pн (эксп.)", pm(eta_m, deta_m), interval(eta_m, deta_m)],
-    ["η при Rн = r (теор.)", "0,5", "—"],
+table(["Величина", "Значение", "δ", "Интервал"], [
+    ["ЭДС E (среднее U1)", pm(E, dE, "В"), pct(dE / E), interval(E, dE, "В")],
+    ["Сопротивление резистора r", pm(r, dr, "Ом"), pct(eps_r), interval(r, dr, "Ом")],
+    ["Rн при max Pн (эксп.)", pm(Rn_m, dRn_m, "Ом"), pct(dRn_m / Rn_m), interval(Rn_m, dRn_m, "Ом")],
+    ["Pн max (эксп.)", pm(Pn_m*1e3, dPn_m*1e3, "мВт"), pct(dPn_m / Pn_m), interval(Pn_m*1e3, dPn_m*1e3, "мВт")],
+    ["Pmax = E²/(4r) (теор.)", pm(P_th*1e3, dP_th*1e3, "мВт"), pct(eps_P_th), interval(P_th*1e3, dP_th*1e3, "мВт")],
+    ["η при max Pн (эксп.)", pm(eta_m, deta_m), pct(deta_m / eta_m), interval(eta_m, deta_m)],
+    ["η при Rн = r (теор.)", "0,5", "—", "—"],
 ])
 p("")
 p(f"Сравнение. Rн при максимуме: эксперимент {interval(Rn_m, dRn_m, 'Ом')}, теория "
@@ -530,7 +471,7 @@ p(f"Сравнение. Rн при максимуме: эксперимент {i
 
 
 h("Ответы на дополнительные вопросы")
-p("1. Вид графиков. Нагрузка и r соединены последовательно, по закону Ома для полной цепи:")
+p("1. Вид графиков. Источник E, резистор r и нагрузка Rн соединены последовательно, по закону Ома:")
 formula("Iн = E/(Rн + r);   Uн = E·Rн/(Rн + r);   η = Rн/(Rн + r);")
 formula("Pи = E²/(Rн + r);   Pн = E²·Rн/(Rн + r)²")
 p("Ток максимален при Rн = 0 (короткое замыкание, Iкз = E/r) и убывает обратно пропорционально "
@@ -538,10 +479,11 @@ p("Ток максимален при Rн = 0 (короткое замыкани
   "напряжения на r (Iн·r) уменьшается вместе с током. КПД растёт от 0 и стремится к 1 по той же "
   "причине: η = Uн/E. Полная мощность Pи пропорциональна току и монотонно убывает. Полезная "
   "мощность равна нулю при Rн = 0 (Uн = 0) и стремится к нулю при Rн → ∞ (Iн → 0), поэтому "
-  f"между ними у неё есть максимум. Теоретические кривые на рис. 2–3 проходят через кресты "
+  f"между ними у неё есть максимум. Теоретические кривые на графиках проходят через кресты "
   f"погрешностей: для Uн(Rн) — у {f(hit_U, 0)} % точек, для Pн(Rн) — у {f(hit_P, 0)} % точек.")
-p(f"2. Наибольшая мощность выделяется при Rн = r (вывод выше), при этом η = 0,5: ровно половина "
-  f"мощности источника теряется на внутреннем сопротивлении. В работе максимум получен при "
+p(f"2. Наибольшая мощность выделяется при Rн = r (вывод выше), при этом η = 0,5: половина "
+  f"мощности источника выделяется на резисторе r. Сопротивление самой клеммы питания мало: "
+  f"U1 менялось лишь от {g(U1.min())} до {g(U1.max())} В. В работе максимум получен при "
   f"Rн = {pm(Rn_m, dRn_m, 'Ом')}, r = {pm(r, dr, 'Ом')}, КПД в этой точке η = {pm(eta_m, deta_m)}.")
 p("3. Наибольший КПД (Rн ≫ r) нужен там, где передаются большие мощности и важны потери энергии: "
   "электростанции и линии электропередачи, питание двигателей, нагревателей, зарядка "
@@ -551,35 +493,16 @@ p("3. Наибольший КПД (Rн ≫ r) нужен там, где пере
 
 
 h("Вывод")
-eI_max = eps_I.max()
-p(f"1. Получены зависимости Uн(Rн), Iн(Rн), η(Rн), Pн(Rн) и Pи(Rн) в диапазоне "
-  f"Rн = {f(Rn.min(), 0)} … {f(Rn.max(), 0)} Ом (число точек n = {n}). С ростом Rн ток уменьшался от "
-  f"{g(I.max()*1e3, 3)} до {g(I.min()*1e3, 3)} мА, напряжение на нагрузке росло от {g(U2.min(), 3)} "
-  f"до {g(U2.max(), 3)} В. Это соответствует закону Ома для полной цепи Iн = E/(Rн + r): "
-  f"теоретическая кривая Uн(Rн) проходит через кресты погрешностей у {f(hit_U, 0)} % точек.")
-p(f"2. КПД монотонно рос от {g(eta.min(), 2)} до {g(eta.max(), 2)}, полная мощность источника "
-  f"убывала от {g(Pi.max()*1e3, 3)} до {g(Pi.min()*1e3, 3)} мВт, а полезная мощность прошла через "
-  f"максимум Pн = {pm(Pn_m*1e3, dPn_m*1e3, 'мВт')} при Rн = {pm(Rn_m, dRn_m, 'Ом')}.")
-p(f"3. Теория даёт максимум при Rн = r = {pm(r, dr, 'Ом')} и Pmax = E²/(4r) = "
-  f"{pm(P_th*1e3, dP_th*1e3, 'мВт')}. "
-  + ("Экспериментальные и теоретические интервалы пересекаются, т.е. результаты совпадают в "
-     "пределах погрешности" if (ok_R and ok_P) else
-     "Совпадение неполное: " + ", ".join(
-         s for s, o in [("положение максимума", ok_R), ("значение Pmax", ok_P)] if not o)
-     + " выходит за пределы погрешности (возможные причины: дискретность точек вблизи "
-       "максимума, плохой контакт ползунка реостата, отличие r от номинала)")
-  + f". КПД в точке максимума мощности η = {pm(eta_m, deta_m)}"
-  + (", что согласуется с теоретическим значением 0,5." if ok_eta else
-     ", теоретическое значение 0,5 в этот интервал не попадает."))
-p(f"4. Погрешности определяются приборной погрешностью датчиков напряжения ({f(EPS_U*100, 0)} %) и "
-  f"погрешностью магазина сопротивлений (εr = {pct(eps_r)}); случайная погрешность мала "
-  f"(σ(U1) = {g(sE, 2)} В). Относительная погрешность тока растёт с ростом Rн, потому что ток "
-  f"находится по малой разности U1 − U2, и достигает {pct(eI_max)} при Rн = "
-  f"{f(Rn[np.argmax(eps_I)], 0)} Ом. Поэтому кресты погрешностей на правой части графиков "
-  f"больше. Погрешность КПД постоянна по относительной величине: εη = {pct(eps_eta[0])}.")
-p("5. Максимум полезной мощности (Rн = r, η = 0,5) и максимум КПД (Rн ≫ r, η → 1, но Pн → 0) "
-  "достигаются в разных режимах работы цепи, поэтому режим выбирают в зависимости от назначения "
-  "цепи.")
+p(f"1. В диапазоне Rн = {f(Rn.min(), 0)} … {f(Rn.max(), 0)} Ом ток убывает, Uн и η растут, Pи "
+  f"убывает, как и следует из закона Ома Iн = E/(Rн + r): теоретические кривые "
+  f"проходят через кресты погрешностей у {f(min(hit_U, hit_P), 0)} % точек.")
+p(f"2. Максимум полезной мощности Pн = {pm(Pn_m*1e3, dPn_m*1e3, 'мВт')} получен при "
+  f"Rн = {pm(Rn_m, dRn_m, 'Ом')}, η = {pm(eta_m, deta_m)}; теория: Rн = r = {pm(r, dr, 'Ом')}, "
+  f"Pmax = E²/(4r) = {pm(P_th*1e3, dP_th*1e3, 'мВт')}, η = 0,5 — "
+  + ("совпадает в пределах погрешности." if (ok_R and ok_P and ok_eta) else
+     "совпадает не полностью: " + ", ".join(
+         s for s, o in [("Rн", ok_R), ("Pmax", ok_P), ("η", ok_eta)] if not o)
+     + " вне пределов погрешности."))
 
 doc.save(OUT_DOCX)
 print(f"Отчёт: {OUT_DOCX.name}; графики: graphs_U_I_eta.png, graphs_P.png; таблица: results.csv")
